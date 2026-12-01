@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ODYSSEY // College Fest 3D Space Dive</title>
+  <!-- Tailwind CSS for clean responsive HUD & UI overlays -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 for hardware-accelerated 3D rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts: Space Grotesk & JetBrains Mono for authentic aerospace telemetry -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      background-color: #020308;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      overscroll-behavior-y: none;
+    }
+
+    /* Virtual scroll track height: creates smooth, spacious scroll distance across all 8 checkpoints */
+    #scroll-track {
+      height: 950vh;
+      width: 100%;
+      position: relative;
+      pointer-events: none;
+    }
+
+    /* Fixed full-viewport WebGL Canvas */
+    #webgl-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #070b19 0%, #020308 100%);
+    }
+
+    /* Subtle Astronaut Helmet Visor Vignette & Curved Reflection */
+    #visor-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      box-shadow:
+        inset 0 0 90px rgba(0, 0, 0, 0.85),
+        inset 0 0 24px rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    /* Subtle curved glass glare at top of helmet visor */
+    #visor-glare {
+      position: fixed;
+      top: -12vh;
+      left: 10vw;
+      right: 10vw;
+      height: 22vh;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(186, 230, 253, 0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    .font-display {
+      font-family: 'Space Grotesk', sans-serif;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Glassmorphic Event Card transitions */
+    .event-card {
+      transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .event-card-hidden {
+      opacity: 0;
+      transform: translateY(22px) scale(0.97);
+      pointer-events: none;
+    }
+
+    .event-card-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    /* Custom Scrollbar hiding for clean immersion while keeping scroll functional */
+    ::-webkit-scrollbar {
+      width: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #020308;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.5);
+    }
+
+    @keyframes pulseSlow {
+      0%, 100% { opacity: 0.45; transform: translateY(0); }
+      50% { opacity: 1; transform: translateY(5px); }
+    }
+    .animate-scroll-cue {
+      animation: pulseSlow 2.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Fixed 3D WebGL Viewport -->
+  <div id="webgl-container"></div>
+
+  <!-- Subtle Astronaut Helmet Visor Frame -->
+  <div id="visor-overlay"></div>
+  <div id="visor-glare"></div>
+
+  <!-- Fixed HUD Layer -->
+  <div class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 sm:p-6 md:p-8">
+
+    <!-- Top Telemetry Bar -->
+    <header class="flex items-start justify-between gap-4">
+      <!-- Left: Fest Brand & Telemetry -->
+      <div class="flex flex-col gap-1.5 pointer-events-auto">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]"></span>
+          <span class="font-display font-bold tracking-wider text-sm sm:text-base uppercase text-white">
+            ASTRONAUT POV // FEST '26
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-tech text-slate-400">
+          <span class="px-2 py-0.5 rounded-md bg-slate-900/75 border border-slate-700/60">
+            SECTOR: <strong id="hud-sector" class="text-sky-300">ISS AIRLOCK</strong>
+          </span>
+          <span class="px-2 py-0.5 rounded-md bg-slate-900/75 border border-slate-700/60 hidden sm:inline-block">
+            DIST: <strong id="hud-distance" class="text-slate-200">0.00 AU</strong>
+          </span>
+          <span class="px-2 py-0.5 rounded-md bg-slate-900/75 border border-slate-700/60 hidden md:inline-block">
+            VEL: <strong id="hud-velocity" class="text-emerald-400">0.0 km/s</strong>
+          </span>
+        </div>
+      </div>
+
+      <!-- Right: Zero-Video Performance Benchmark Pill & Register Trigger -->
+      <div class="flex items-center gap-2.5 pointer-events-auto">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/80 border border-emerald-500/30 text-[11px] font-mono-tech text-emerald-300 backdrop-blur-md">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>0 VIDEO ASSETS</span>
+          <span class="text-slate-600">|</span>
+          <span id="hud-fps">60 FPS</span>
+        </div>
+        <button id="open-modal-btn" class="px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-semibold text-xs sm:text-sm transition shadow-[0_0_20px_rgba(56,189,248,0.35)] cursor-pointer">
+          Pass & Events
+        </button>
+      </div>
+    </header>
+
+    <!-- Center-Top Opening Title (Visible while inside Airlock) -->
+    <div id="airlock-hero-title" class="my-auto text-center transition-all duration-300 px-4">
+      <p class="font-mono-tech text-xs sm:text-sm tracking-[0.28em] text-sky-400 uppercase mb-2">
+        EVA SUIT INITIALIZED • ZERO-G READY
+      </p>
+      <h1 class="font-display text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.9)]">
+        THE AIRLOCK OPENS
+      </h1>
+      <p class="mt-3 text-xs sm:text-sm md:text-base text-slate-300 max-w-md mx-auto">
+        Scroll down to breach the hatch and dive past Earth, Moon, Mars, Jupiter, Saturn, Uranus &amp; Neptune.
+      </p>
+      <div class="mt-6 inline-flex flex-col items-center gap-1 text-sky-300/90 animate-scroll-cue">
+        <span class="text-[11px] font-mono-tech tracking-widest uppercase">Scroll to Launch</span>
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- Bottom Area: Active Planet Event Card + Progress Bar -->
+    <div class="flex flex-col md:flex-row items-start md:items-end justify-between gap-4 w-full">
+
+      <!-- Dynamic Event Card for the Nearest Planet -->
+      <div id="planet-event-card" class="event-card event-card-hidden max-w-md w-full rounded-2xl bg-slate-900/75 border border-slate-700/70 p-4 sm:p-5 shadow-2xl">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span id="card-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech font-semibold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30">
+            SECTOR 01 // EARTH
+          </span>
+          <span id="card-date" class="text-xs font-mono-tech text-slate-400">DAY 01 • 10:00 AM</span>
+        </div>
+        <h2 id="card-title" class="font-display text-xl sm:text-2xl font-bold text-white">
+          Launchpad Inauguration
+        </h2>
+        <p id="card-desc" class="mt-1.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+          Opening ceremony, keynote speakers, and mission briefing at the Main Auditorium.
+        </p>
+        <div class="mt-4 flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
+          <div class="text-[11px] font-mono-tech text-slate-400">
+            PRIZE POOL: <span id="card-prize" class="text-white font-semibold">₹1,50,000</span>
+          </div>
+          <button id="card-action-btn" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition cursor-pointer">
+            View Schedule →
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Depth Meter & Quick Controls -->
+      <div class="flex items-center gap-3 self-end pointer-events-auto bg-slate-900/75 border border-slate-800/80 rounded-2xl px-3.5 py-2.5 backdrop-blur-md">
+        <div class="flex flex-col">
+          <div class="flex items-center justify-between gap-4 text-[10px] font-mono-tech text-slate-400 mb-1">
+            <span>MISSION DEPTH</span>
+            <span id="hud-percent" class="text-sky-300 font-bold">0%</span>
+          </div>
+          <div class="w-32 sm:w-44 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="hud-progress-bar" class="h-full bg-gradient-to-r from-sky-400 via-indigo-400 to-cyan-300 w-0 transition-all duration-75"></div>
+          </div>
+        </div>
+        <button id="reset-top-btn" title="Return to Airlock" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono-tech transition cursor-pointer">
+          TOP ↑
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right-Side Interactive Planet Waypoint Navigator -->
+  <nav aria-label="Planetary Waypoints" class="fixed right-2.5 sm:right-5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-end gap-2.5">
+    <!-- Waypoint buttons injected dynamically via JS -->
+    <div id="waypoint-nav" class="flex flex-col items-end gap-2"></div>
+  </nav>
+
+  <!-- Event Details / Registration Modal (Replaces any browser alert) -->
+  <div id="event-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="relative w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-700/80 p-6 sm:p-7 shadow-2xl">
+      <button id="close-modal-btn" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer">
+        ✕
+      </button>
+      <span class="inline-block px-3 py-1 rounded-full text-xs font-mono-tech bg-sky-500/15 text-sky-300 border border-sky-400/30 mb-3">
+        COLLEGE ANNUAL FEST • ALL-ACCESS PASS
+      </span>
+      <h3 id="modal-heading" class="font-display text-2xl font-bold text-white">
+        7 Planets • 7 Flagship Arenas
+      </h3>
+      <p id="modal-subtext" class="mt-2 text-sm text-slate-300 leading-relaxed">
+        Every celestial body along your space dive unlocks a dedicated flagship competition track. Jump directly to any planet or register your squad below.
+      </p>
+
+      <div id="modal-planet-list" class="mt-4 max-h-52 overflow-y-auto space-y-2 pr-1">
+        <!-- Populated from STAGES data -->
+      </div>
+
+      <form id="quick-register-form" class="mt-5 pt-4 border-t border-slate-800 flex flex-col sm:flex-row gap-2.5">
+        <input type="text" required placeholder="Enter Name or College ID" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm transition cursor-pointer">
+          Claim Pass
+        </button>
+      </form>
+      <p id="register-feedback" class="hidden mt-2.5 text-xs font-mono-tech text-emerald-400">
+        ✓ Boarding pass generated! Astronaut clearance confirmed.
+      </p>
+    </div>
+  </div>
+
+  <!-- Scrollable Spacer Track -->
+  <div id="scroll-track"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * COLLEGE FEST 3D ASTRONAUT SPACE DIVE (ZERO-VIDEO ARCHITECTURE)
+     * ============================================================================
+     * Phases:
+     * 0.00 - 0.12 : Inside ISS Airlock Chamber -> Heavy circular doors slide/part open
+     * 0.12 - 0.25 : Earth Flyby (Continents, Clouds, Atmosphere Rim, Orbital Satellite)
+     * 0.25 - 0.38 : The Moon (Cratered Regolith & Rim Light)
+     * 0.38 - 0.51 : Mars (Iron Oxide Canyons, Polar Ice Cap, Dusty Rim)
+     * 0.51 - 0.65 : Jupiter (Turbulent Bands, Great Red Spot, Galilean Moons)
+     * 0.65 - 0.80 : Saturn (Golden Bands + Tilted Translucent Rings & Cassini Gap)
+     * 0.80 - 0.90 : Uranus (98° Axial Tilt Ice Giant + Faint Vertical Ring)
+     * 0.90 - 1.00 : Neptune (Deep Cobalt Storm Streaks + Final Mission Destination)
+     */
+
+    // --------------------------------------------------------------------------
+    // 1. MISSION & PLANETARY EVENT DATA
+    // --------------------------------------------------------------------------
+    const STAGES = [
+      {
+        id: 'airlock',
+        name: 'Airlock',
+        sector: 'ISS AIRLOCK // BAY 04',
+        distance: '0.00 AU',
+        scrollTarget: 0.0,
+        range: [0.0, 0.11],
+        hasCard: false,
+        title: 'Airlock Depressurization',
+        date: 'PRE-LAUNCH',
+        desc: 'Step out of the orbital station into deep space.',
+        prize: 'ALL EVENTS'
+      },
+      {
+        id: 'earth',
+        name: 'Earth',
+        sector: 'SECTOR 01 // EARTH ORBIT',
+        distance: '0.0001 AU (408 km)',
+        scrollTarget: 0.18,
+        range: [0.11, 0.245],
+        hasCard: true,
+        badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+        title: 'Launchpad — Inauguration & Keynote',
+        date: 'DAY 01 • 09:30 AM',
+        desc: 'Grand opening ceremony, industry visionaries keynote, and drone light show at the Central Arena.',
+        prize: '₹1,00,000'
+      },
+      {
+        id: 'moon',
+        name: 'Moon',
+        sector: 'SECTOR 02 // LUNAR ORBIT',
+        distance: '0.0026 AU (384,400 km)',
+        scrollTarget: 0.31,
+        range: [0.245, 0.375],
+        hasCard: true,
+        badgeColor: 'bg-slate-400/20 text-slate-200 border-slate-300/40',
+        title: 'Lunar Base — 36-Hr Hackathon',
+        date: 'DAY 01 • 12:00 PM',
+        desc: 'Non-stop overnight software, AI, and Web3 building sprint under zero-gravity creative pressure.',
+        prize: '₹2,50,000'
+      },
+      {
+        id: 'mars',
+        name: 'Mars',
+        sector: 'SECTOR 03 // RED PLANET',
+        distance: '1.52 AU (225M km)',
+        scrollTarget: 0.44,
+        range: [0.375, 0.505],
+        hasCard: true,
+        badgeColor: 'bg-orange-500/20 text-orange-300 border-orange-400/40',
+        title: 'Ares Colosseum — RoboWars & Rovers',
+        date: 'DAY 02 • 11:00 AM',
+        desc: 'Heavyweight combat robotics, autonomous Mars rover obstacle trials, and hardware prototyping.',
+        prize: '₹2,00,000'
+      },
+      {
+        id: 'jupiter',
+        name: 'Jupiter',
+        sector: 'SECTOR 04 // JOVIAN SYSTEM',
+        distance: '5.20 AU (778M km)',
+        scrollTarget: 0.58,
+        range: [0.505, 0.645],
+        hasCard: true,
+        badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-400/40',
+        title: 'Titan Stage — Pro-Nite & EDM Concert',
+        date: 'DAY 02 • 07:30 PM',
+        desc: 'Our largest flagship concert night featuring headlining artists, live bands, and laser acoustics.',
+        prize: 'FLAGSHIP NIGHT'
+      },
+      {
+        id: 'saturn',
+        name: 'Saturn',
+        sector: 'SECTOR 05 // CASSINI RINGS',
+        distance: '9.58 AU (1.4B km)',
+        scrollTarget: 0.725,
+        range: [0.645, 0.795],
+        hasCard: true,
+        badgeColor: 'bg-yellow-500/20 text-yellow-200 border-yellow-400/40',
+        title: 'Ring Sector — Esports & LAN Finals',
+        date: 'DAY 03 • 10:30 AM',
+        desc: 'Valorant, BGMI, and EA FC championship arenas broadcast live on the main stage.',
+        prize: '₹1,75,000'
+      },
+      {
+        id: 'uranus',
+        name: 'Uranus',
+        sector: 'SECTOR 06 // ICE GIANT',
+        distance: '19.2 AU (2.8B km)',
+        scrollTarget: 0.845,
+        range: [0.795, 0.895],
+        hasCard: true,
+        badgeColor: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
+        title: 'Ice Horizon — Design, Film & Arts',
+        date: 'DAY 03 • 02:30 PM',
+        desc: 'UI/UX designathon, short-film premiere, street dance face-offs, and digital art installations.',
+        prize: '₹1,20,000'
+      },
+      {
+        id: 'neptune',
+        name: 'Neptune',
+        sector: 'SECTOR 07 // DEEP FRONTIER',
+        distance: '30.1 AU (4.5B km)',
+        scrollTarget: 0.96,
+        range: [0.895, 1.01],
+        hasCard: true,
+        badgeColor: 'bg-blue-500/25 text-blue-200 border-blue-400/50',
+        title: 'Neptune Finale — Starlight Gala & Awards',
+        date: 'DAY 03 • 08:00 PM',
+        desc: 'Grand prize distribution, fashion showcase, and closing celebration at the edge of the solar system.',
+        prize: '₹10L+ TOTAL'
+      }
+    ];
+
+    // --------------------------------------------------------------------------
+    // 2. PROCEDURAL HIGH-RES PLANET TEXTURE GENERATOR (ZERO EXTERNAL IMAGES)
+    // --------------------------------------------------------------------------
+    function createNoiseCanvas(width, height, drawFn) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      drawFn(ctx, width, height);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      return texture;
+    }
+
+    // Generate Earth Diffuse + Bump + Cloud Textures
+    function generateEarthTextures() {
+      const diffuse = createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        // Deep ocean gradient
+        const oceanGrad = ctx.createLinearGradient(0, 0, 0, h);
+        oceanGrad.addColorStop(0, '#0b2545');
+        oceanGrad.addColorStop(0.5, '#134074');
+        oceanGrad.addColorStop(1, '#0b2545');
+        ctx.fillStyle = oceanGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Organic stylized continents
+        const landBlobs = [
+          { x: 240, y: 180, rx: 95, ry: 65, color: '#2d6a4f' },
+          { x: 290, y: 230, rx: 60, ry: 85, color: '#40916c' },
+          { x: 310, y: 340, rx: 52, ry: 95, color: '#2d6a4f' },
+          { x: 540, y: 165, rx: 110, ry: 60, color: '#386641' },
+          { x: 570, y: 265, rx: 75, ry: 95, color: '#6a994e' },
+          { x: 740, y: 195, rx: 135, ry: 75, color: '#2d6a4f' },
+          { x: 815, y: 345, rx: 55, ry: 42, color: '#bc6c25' }
+        ];
+
+        landBlobs.forEach((b) => {
+          for (let i = 0; i < 18; i++) {
+            const ox = b.x + (Math.sin(i * 1.9) * b.rx * 0.45);
+            const oy = b.y + (Math.cos(i * 2.3) * b.ry * 0.45);
+            const r = (b.rx + b.ry) * 0.28 * (0.6 + (i % 5) * 0.12);
+            ctx.beginPath();
+            ctx.arc(ox, oy, r, 0, Math.PI * 2);
+            ctx.fillStyle = i % 3 === 0 ? '#52796f' : b.color;
+            ctx.fill();
+          }
+        });
+
+        // Polar ice caps
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
+        ctx.fillRect(0, 0, w, 26);
+        ctx.fillRect(0, h - 26, w, 26);
+      });
+
+      const clouds = createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        for (let i = 0; i < 240; i++) {
+          const x = (i * 97) % w;
+          const y = 35 + ((i * 53) % (h - 70));
+          const rx = 25 + (i % 55);
+          const ry = 6 + (i % 14);
+          const grad = ctx.createRadialGradient(x, y, 2, x, y, rx);
+          grad.addColorStop(0, 'rgba(255,255,255,0.42)');
+          grad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, (i % 5) * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      return { diffuse, clouds };
+    }
+
+    // Generate Cratered Moon Texture
+    function generateMoonTexture() {
+      return createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#8b9098';
+        ctx.fillRect(0, 0, w, h);
+
+        // Dark lunar maria (seas)
+        const maria = [
+          { x: 320, y: 190, r: 95 },
+          { x: 430, y: 220, r: 75 },
+          { x: 640, y: 180, r: 85 },
+          { x: 520, y: 310, r: 65 }
+        ];
+        maria.forEach(m => {
+          const g = ctx.createRadialGradient(m.x, m.y, 10, m.x, m.y, m.r);
+          g.addColorStop(0, 'rgba(72, 76, 84, 0.75)');
+          g.addColorStop(1, 'rgba(72, 76, 84, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Craters with light rims and dark centers
+        for (let i = 0; i < 220; i++) {
+          const x = (i * 137.5) % w;
+          const y = 20 + ((i * 79.3) % (h - 40));
+          const r = 3 + (i % 22);
+          ctx.beginPath();
+          ctx.arc(x + 1.5, y + 1.5, r, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.9, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(55, 59, 66, 0.35)';
+          ctx.fill();
+        }
+      });
+    }
+
+    // Generate Mars Rusty Terrain Texture
+    function generateMarsTexture() {
+      return createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#c85a32');
+        grad.addColorStop(0.5, '#b84322');
+        grad.addColorStop(1, '#9e3318');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Dark basaltic regions & canyon streaks
+        for (let i = 0; i < 95; i++) {
+          const x = (i * 113) % w;
+          const y = 40 + ((i * 61) % (h - 80));
+          const rx = 30 + (i % 70);
+          const ry = 10 + (i % 25);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(110, 32, 16, 0.32)' : 'rgba(224, 122, 75, 0.25)';
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, 0.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Valles Marineris canyon scar
+        ctx.strokeStyle = 'rgba(74, 20, 10, 0.55)';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(280, 265);
+        ctx.quadraticCurveTo(440, 285, 610, 255);
+        ctx.stroke();
+
+        // North & South Polar Ice Caps
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+        ctx.fillRect(0, 0, w, 18);
+        ctx.fillRect(0, h - 16, w, 16);
+      });
+    }
+
+    // Generate Jupiter Banded Gas Giant + Great Red Spot
+    function generateJupiterTexture() {
+      return createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        const bands = [
+          '#8d7b68', '#d6ccc2', '#b07d62', '#ede0d4', '#9c6644',
+          '#e6ccb2', '#7f5539', '#ddb892', '#b08968', '#ede0d4', '#8d7b68'
+        ];
+        const bandH = h / bands.length;
+        bands.forEach((col, idx) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(0, idx * bandH, w, bandH + 2);
+        });
+
+        // Turbulent wave eddies along band boundaries
+        for (let i = 0; i < 160; i++) {
+          const x = (i * 67) % w;
+          const y = ((i * 47) % h);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 248, 240, 0.18)' : 'rgba(111, 69, 44, 0.22)';
+          ctx.beginPath();
+          ctx.ellipse(x, y, 38, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // The Great Red Spot
+        const grsX = 620, grsY = 335;
+        const grsGrad = ctx.createRadialGradient(grsX, grsY, 5, grsX, grsY, 48);
+        grsGrad.addColorStop(0, '#b53824');
+        grsGrad.addColorStop(0.65, '#c8553d');
+        grsGrad.addColorStop(1, 'rgba(214, 140, 100, 0)');
+        ctx.fillStyle = grsGrad;
+        ctx.beginPath();
+        ctx.ellipse(grsX, grsY, 52, 30, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Generate Saturn Golden Bands + Translucent Ring Texture
+    function generateSaturnTextures() {
+      const planet = createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        const bands = [
+          '#b69f66', '#e3d5a3', '#cbb67c', '#f3e9c6', '#bfa56a',
+          '#e9ddb3', '#c7b076', '#dfd09c', '#a89058'
+        ];
+        const bandH = h / bands.length;
+        bands.forEach((col, idx) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(0, idx * bandH, w, bandH + 2);
+        });
+      });
+
+      const ring = createNoiseCanvas(1024, 64, (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0.00, 'rgba(210, 190, 145, 0.0)');
+        grad.addColorStop(0.12, 'rgba(210, 190, 145, 0.45)');
+        grad.addColorStop(0.32, 'rgba(235, 220, 180, 0.85)');
+        grad.addColorStop(0.54, 'rgba(225, 208, 165, 0.90)');
+        // Cassini Division gap
+        grad.addColorStop(0.58, 'rgba(20, 20, 25, 0.08)');
+        grad.addColorStop(0.63, 'rgba(20, 20, 25, 0.08)');
+        grad.addColorStop(0.67, 'rgba(215, 198, 155, 0.72)');
+        grad.addColorStop(0.88, 'rgba(195, 178, 138, 0.42)');
+        grad.addColorStop(1.00, 'rgba(195, 178, 138, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      });
+
+      return { planet, ring };
+    }
+
+    // Generate Uranus Cyan Ice Giant Texture
+    function generateUranusTexture() {
+      return createNoiseCanvas(512, 256, (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#67e8f9');
+        grad.addColorStop(0.5, '#a5f3fc');
+        grad.addColorStop(1, '#22d3ee');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      });
+    }
+
+    // Generate Neptune Deep Cobalt Storm Texture
+    function generateNeptuneTexture() {
+      return createNoiseCanvas(1024, 512, (ctx, w, h) => {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#1d4ed8');
+        grad.addColorStop(0.5, '#2563eb');
+        grad.addColorStop(1, '#1e3a8a');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // High-altitude white methane cirrus streaks
+        for (let i = 0; i < 45; i++) {
+          const x = (i * 131) % w;
+          const y = 70 + ((i * 43) % (h - 140));
+          ctx.fillStyle = 'rgba(191, 219, 254, 0.25)';
+          ctx.beginPath();
+          ctx.ellipse(x, y, 55, 3.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Great Dark Spot
+        ctx.fillStyle = 'rgba(15, 23, 66, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(420, 275, 42, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Generate Metallic Brushed Airlock Door Texture
+    function generateAirlockDoorTexture() {
+      return createNoiseCanvas(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, 0, w, h);
+
+        // Industrial panel grid lines
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(12, 12, w - 24, h - 24);
+        ctx.strokeRect(36, 36, w - 72, h - 72);
+
+        // Hazard yellow & black caution stripes along inner edge
+        for (let y = 0; y < h; y += 32) {
+          ctx.fillStyle = (y / 32) % 2 === 0 ? '#eab308' : '#0f172a';
+          ctx.fillRect(w - 22, y, 22, 32);
+          ctx.fillRect(0, y, 22, 32);
+        }
+
+        // Mechanical bolts
+        ctx.fillStyle = '#94a3b8';
+        for (let y = 40; y < h; y += 72) {
+          ctx.beginPath();
+          ctx.arc(46, y, 4, 0, Math.PI * 2);
+          ctx.arc(w - 46, y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    // --------------------------------------------------------------------------
+    // 3. THREE.JS SCENE, CAMERA & AIRLOCK + SOLAR SYSTEM BUILDER
+    // --------------------------------------------------------------------------
+    let scene, camera, renderer;
+    let airlockGroup, leftDoor, rightDoor, hatchRing;
+    let starField, speedLines;
+    let planetMeshes = {};
+    let currentScroll = 0;
+    let targetScroll = 0;
+    let mouseOffset = { x: 0, y: 0 };
+    let targetMouse = { x: 0, y: 0 };
+
+    // Camera Flight Path Spline (From inside Airlock z=10 all the way past Neptune z=-470)
+    const cameraCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 10),        // 0.00: Inside ISS Airlock looking at closed hatch
+      new THREE.Vector3(0, 0, -4),        // 0.12: Passing through open airlock threshold
+      new THREE.Vector3(-4.2, 1.2, -55),  // 0.18: Gliding past Earth
+      new THREE.Vector3(4.5, -0.8, -118), // 0.31: Banking past the Moon
+      new THREE.Vector3(-4.8, 1.0, -182), // 0.44: Swooping past Mars
+      new THREE.Vector3(6.8, -1.4, -252), // 0.58: Passing massive Jupiter
+      new THREE.Vector3(-7.2, 2.2, -326), // 0.725: Gliding over Saturn's tilted rings
+      new THREE.Vector3(4.5, -1.0, -392), // 0.845: Passing sideways Uranus
+      new THREE.Vector3(-2.5, 0.5, -456)  // 0.96: Arriving at deep-blue Neptune
+    ]);
+
+    function initScene() {
+      const container = document.getElementById('webgl-container');
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x020308, 0.0021);
+
+      camera = new THREE.PerspectiveCamera(
+        58,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000
+      );
+      camera.position.set(0, 0, 10);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      container.appendChild(renderer.domElement);
+
+      // Lighting Setup: Strong Directional Sunlight + Ambient Fill + Airlock Interior Light
+      const ambientLight = new THREE.AmbientLight(0x334155, 0.65);
+      scene.add(ambientLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfff7ed, 2.1);
+      sunLight.position.set(45, 25, 35);
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+      rimLight.position.set(-40, -15, -60);
+      scene.add(rimLight);
+
+      buildAirlockChamber();
+      buildStarfieldAndSpeedLines();
+      buildPlanets();
+    }
+
+    // Build First-Person ISS Airlock Chamber & Dual Sliding Hatch Doors
+    function buildAirlockChamber() {
+      airlockGroup = new THREE.Group();
+
+      const doorTex = generateAirlockDoorTexture();
+      const doorMat = new THREE.MeshStandardMaterial({
+        map: doorTex,
+        roughness: 0.42,
+        metalness: 0.78
+      });
+
+      const hullMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.55,
+        metalness: 0.82,
+        side: THREE.DoubleSide
+      });
+
+      // Interior Bay Walls (Top, Bottom, Left, Right) framing the astronaut's FOV
+      const wallGeo = new THREE.BoxGeometry(16, 1.4, 18);
+      const topWall = new THREE.Mesh(wallGeo, hullMat);
+      topWall.position.set(0, 5.2, 4);
+      const bottomWall = new THREE.Mesh(wallGeo, hullMat);
+      bottomWall.position.set(0, -5.2, 4);
+
+      const sideGeo = new THREE.BoxGeometry(1.6, 12, 18);
+      const leftWall = new THREE.Mesh(sideGeo, hullMat);
+      leftWall.position.set(-6.4, 0, 4);
+      const rightWall = new THREE.Mesh(sideGeo, hullMat);
+      rightWall.position.set(6.4, 0, 4);
+
+      // Heavy Circular Bulkhead Ring at z = 0
+      const ringGeo = new THREE.TorusGeometry(4.35, 0.55, 20, 64);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        roughness: 0.35,
+        metalness: 0.85
+      });
+      hatchRing = new THREE.Mesh(ringGeo, ringMat);
+      hatchRing.position.set(0, 0, 0.2);
+
+      // Left & Right Heavy Mechanical Airlock Doors (at z = 0)
+      const doorHalfGeo = new THREE.BoxGeometry(4.6, 8.8, 0.45);
+      leftDoor = new THREE.Mesh(doorHalfGeo, doorMat);
+      leftDoor.position.set(-2.3, 0, 0);
+
+      rightDoor = new THREE.Mesh(doorHalfGeo, doorMat);
+      rightDoor.position.set(2.3, 0, 0);
+
+      // Interior Airlock Warm-Cool Accent Lights
+      const bayLight1 = new THREE.PointLight(0x38bdf8, 2.2, 18);
+      bayLight1.position.set(0, 3.6, 5);
+      const bayLight2 = new THREE.PointLight(0xf59e0b, 1.3, 14);
+      bayLight2.position.set(0, -3.5, 3);
+
+      airlockGroup.add(
+        topWall, bottomWall, leftWall, rightWall,
+        hatchRing, leftDoor, rightDoor,
+        bayLight1, bayLight2
+      );
+      scene.add(airlockGroup);
+    }
+
+    // Build Deep Space 3D Starfield + Warp Speed Streak Lines
+    function buildStarfieldAndSpeedLines() {
+      const starCount = 3200;
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      for (let i = 0; i < starCount; i++) {
+        const i3 = i * 3;
+        positions[i3] = (Math.random() - 0.5) * 260;
+        positions[i3 + 1] = (Math.random() - 0.5) * 260;
+        positions[i3 + 2] = 15 - Math.random() * 560;
+
+        // Subtle star color variation (cool blue, pure white, warm gold)
+        const tint = Math.random();
+        if (tint > 0.8) {
+          colors[i3] = 0.7; colors[i3 + 1] = 0.88; colors[i3 + 2] = 1.0;
+        } else if (tint < 0.15) {
+          colors[i3] = 1.0; colors[i3 + 1] = 0.88; colors[i3 + 2] = 0.72;
+        } else {
+          colors[i3] = 0.95; colors[i3 + 1] = 0.96; colors[i3 + 2] = 1.0;
+        }
+      }
+
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const starMat = new THREE.PointsMaterial({
+        size: 0.55,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9
+      });
+
+      starField = new THREE.Points(starGeo, starMat);
+      scene.add(starField);
+
+      // Subtle Z-axis dust streaks for scroll velocity feedback
+      const streakGeo = new THREE.BufferGeometry();
+      const streakCount = 180;
+      const streakPos = new Float32Array(streakCount * 6);
+      for (let i = 0; i < streakCount; i++) {
+        const x = (Math.random() - 0.5) * 45;
+        const y = (Math.random() - 0.5) * 45;
+        const z = -10 - Math.random() * 480;
+        streakPos[i * 6] = x;
+        streakPos[i * 6 + 1] = y;
+        streakPos[i * 6 + 2] = z;
+        streakPos[i * 6 + 3] = x;
+        streakPos[i * 6 + 4] = y;
+        streakPos[i * 6 + 5] = z - 4.5;
+      }
+      streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3));
+      const streakMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.0
+      });
+      speedLines = new THREE.LineSegments(streakGeo, streakMat);
+      scene.add(speedLines);
+    }
+
+    // Build All 7 Celestial Bodies Along the Flight Path
+    function buildPlanets() {
+      // 1. EARTH (z = -62)
+      const earthTex = generateEarthTextures();
+      const earthGroup = new THREE.Group();
+      const earthMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(6.8, 64, 64),
+        new THREE.MeshStandardMaterial({
+          map: earthTex.diffuse,
+          roughness: 0.55,
+          metalness: 0.08
+        })
+      );
+      const earthClouds = new THREE.Mesh(
+        new THREE.SphereGeometry(6.94, 64, 64),
+        new THREE.MeshStandardMaterial({
+          map: earthTex.clouds,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false
+        })
+      );
+      // Atmospheric blue halo
+      const earthAtmo = new THREE.Mesh(
+        new THREE.SphereGeometry(7.35, 48, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.BackSide
+        })
+      );
+      earthGroup.add(earthMesh, earthClouds, earthAtmo);
+      earthGroup.position.set(4.5, -0.8, -62);
+      scene.add(earthGroup);
+      planetMeshes.earth = { group: earthGroup, spin: earthMesh, clouds: earthClouds };
+
+      // 2. THE MOON (z = -124)
+      const moonTex = generateMoonTexture();
+      const moonMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(3.4, 48, 48),
+        new THREE.MeshStandardMaterial({
+          map: moonTex,
+          bumpMap: moonTex,
+          bumpScale: 0.14,
+          roughness: 0.9
+        })
+      );
+      moonMesh.position.set(-4.2, 1.1, -124);
+      scene.add(moonMesh);
+      planetMeshes.moon = { group: moonMesh, spin: moonMesh };
+
+      // 3. MARS (z = -188)
+      const marsTex = generateMarsTexture();
+      const marsGroup = new THREE.Group();
+      const marsMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(4.8, 56, 56),
+        new THREE.MeshStandardMaterial({
+          map: marsTex,
+          bumpMap: marsTex,
+          bumpScale: 0.12,
+          roughness: 0.78
+        })
+      );
+      const marsAtmo = new THREE.Mesh(
+        new THREE.SphereGeometry(5.1, 40, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          transparent: true,
+          opacity: 0.11,
+          side: THREE.BackSide
+        })
+      );
+      marsGroup.add(marsMesh, marsAtmo);
+      marsGroup.position.set(4.8, -0.6, -188);
+      scene.add(marsGroup);
+      planetMeshes.mars = { group: marsGroup, spin: marsMesh };
+
+      // 4. JUPITER (z = -260)
+      const jupiterTex = generateJupiterTexture();
+      const jupiterGroup = new THREE.Group();
+      const jupiterMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(10.5, 64, 64),
+        new THREE.MeshStandardMaterial({
+          map: jupiterTex,
+          roughness: 0.62
+        })
+      );
+      // Orbiting Galilean Moon (Io / Europa)
+      const ioMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.65, 24, 24),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.7 })
+      );
+      ioMesh.position.set(14.5, 1.2, 2);
+      jupiterGroup.add(jupiterMesh, ioMesh);
+      jupiterGroup.position.set(-7.5, 1.2, -260);
+      scene.add(jupiterGroup);
+      planetMeshes.jupiter = { group: jupiterGroup, spin: jupiterMesh, moon: ioMesh };
+
+      // 5. SATURN + TILTED RINGS (z = -334)
+      const saturnTex = generateSaturnTextures();
+      const saturnGroup = new THREE.Group();
+      const saturnMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(8.2, 64, 64),
+        new THREE.MeshStandardMaterial({
+          map: saturnTex.planet,
+          roughness: 0.6
+        })
+      );
+      // Ring geometry mapped radially from inner radius 10.5 to outer radius 20.5
+      const ringGeo = new THREE.RingGeometry(10.5, 20.5, 96);
+      // Remap UVs radially so our linear gradient renders concentric rings
+      const pos = ringGeo.attributes.position;
+      const uv = ringGeo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const dist = Math.sqrt(vx * vx + vy * vy);
+        uv.setXY(i, (dist - 10.5) / (20.5 - 10.5), 0.5);
+      }
+      const ringMat = new THREE.MeshStandardMaterial({
+        map: saturnTex.ring,
+        transparent: true,
+        side: THREE.DoubleSide,
+        roughness: 0.75
+      });
+      const saturnRing = new THREE.Mesh(ringGeo, ringMat);
+      saturnRing.rotation.x = Math.PI / 2;
+
+      saturnGroup.add(saturnMesh, saturnRing);
+      saturnGroup.rotation.z = 0.44; // Iconic ~26.7° axial tilt
+      saturnGroup.rotation.x = 0.22;
+      saturnGroup.position.set(7.8, -1.2, -334);
+      scene.add(saturnGroup);
+      planetMeshes.saturn = { group: saturnGroup, spin: saturnMesh };
+
+      // 6. URANUS (z = -398) — Tilted 98° on its side
+      const uranusTex = generateUranusTexture();
+      const uranusGroup = new THREE.Group();
+      const uranusMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(5.6, 48, 48),
+        new THREE.MeshStandardMaterial({
+          map: uranusTex,
+          roughness: 0.45
+        })
+      );
+      const uRingGeo = new THREE.RingGeometry(7.4, 9.2, 64);
+      const uRingMat = new THREE.MeshBasicMaterial({
+        color: 0xa5f3fc,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide
+      });
+      const uRing = new THREE.Mesh(uRingGeo, uRingMat);
+      uranusGroup.add(uranusMesh, uRing);
+      uranusGroup.rotation.y = 0.35;
+      uranusGroup.position.set(-5.2, 0.9, -398);
+      scene.add(uranusGroup);
+      planetMeshes.uranus = { group: uranusGroup, spin: uranusMesh };
+
+      // 7. NEPTUNE (z = -464) — Deep Cobalt Finale
+      const neptuneTex = generateNeptuneTexture();
+      const neptuneGroup = new THREE.Group();
+      const neptuneMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(5.8, 56, 56),
+        new THREE.MeshStandardMaterial({
+          map: neptuneTex,
+          roughness: 0.48
+        })
+      );
+      const neptuneAtmo = new THREE.Mesh(
+        new THREE.SphereGeometry(6.15, 40, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0x3b82f6,
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.BackSide
+        })
+      );
+      neptuneGroup.add(neptuneMesh, neptuneAtmo);
+      neptuneGroup.position.set(3.4, -0.4, -464);
+      scene.add(neptuneGroup);
+      planetMeshes.neptune = { group: neptuneGroup, spin: neptuneMesh };
+    }
+
+    // --------------------------------------------------------------------------
+    // 4. UI WAYPOINTS, MODAL & SCROLL SYNCHRONIZATION
+    // --------------------------------------------------------------------------
+    function initUI() {
+      const navContainer = document.getElementById('waypoint-nav');
+      const modalList = document.getElementById('modal-planet-list');
+
+      STAGES.forEach((stage, index) => {
+        // Right-edge interactive dot + label button
+        const btn = document.createElement('button');
+        btn.className = 'group flex items-center gap-2.5 py-1 px-1.5 rounded-full cursor-pointer focus:outline-none';
+        btn.dataset.index = index;
+        btn.innerHTML = `
+          <span class="waypoint-label text-[11px] font-mono-tech uppercase tracking-wider text-slate-400 group-hover:text-white transition opacity-75 sm:opacity-90">
+            ${stage.name}
+          </span>
+          <span class="waypoint-dot w-2.5 h-2.5 rounded-full bg-slate-600 group-hover:bg-sky-300 transition-all duration-200 border border-slate-400/30"></span>
+        `;
+        btn.addEventListener('click', () => scrollToNormalized(stage.scrollTarget));
+        navContainer.appendChild(btn);
+
+        // Also populate modal quick-jump cards for planets
+        if (stage.hasCard) {
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between p-3 rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-sky-500/40 transition';
+          item.innerHTML = `
+            <div>
+              <div class="text-xs font-mono-tech text-sky-400">${stage.name.toUpperCase()} • ${stage.date}</div>
+              <div class="text-sm font-semibold text-white">${stage.title}</div>
+            </div>
+            <button type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-xs font-mono-tech text-slate-200 transition cursor-pointer">
+              Fly Here
+            </button>
+          `;
+          item.querySelector('button').addEventListener('click', () => {
+            closeModal();
+            scrollToNormalized(stage.scrollTarget);
+          });
+          modalList.appendChild(item);
+        }
+      });
+
+      // Scroll listener
+      window.addEventListener('scroll', () => {
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        targetScroll = maxScroll > 0 ? Math.min(Math.max(window.scrollY / maxScroll, 0), 1) : 0;
+      }, { passive: true });
+
+      // Subtle astronaut head-look parallax on mouse or touch move
+      window.addEventListener('mousemove', (e) => {
+        targetMouse.x = (e.clientX / window.innerWidth - 0.5) * 1.4;
+        targetMouse.y = (e.clientY / window.innerHeight - 0.5) * -0.9;
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+          targetMouse.x = (e.touches[0].clientX / window.innerWidth - 0.5) * 1.1;
+          targetMouse.y = (e.touches[0].clientY / window.innerHeight - 0.5) * -0.7;
+        }
+      }, { passive: true });
+
+      // Top / Reset button
+      document.getElementById('reset-top-btn').addEventListener('click', () => {
+        scrollToNormalized(0);
+      });
+
+      // Modal controls
+      const modal = document.getElementById('event-modal');
+      const openModal = () => {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      };
+      const closeModal = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+
+      document.getElementById('open-modal-btn').addEventListener('click', openModal);
+      document.getElementById('card-action-btn').addEventListener('click', openModal);
+      document.getElementById('close-modal-btn').addEventListener('click', closeModal);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      document.getElementById('quick-register-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const feedback = document.getElementById('register-feedback');
+        feedback.classList.remove('hidden');
+      });
+
+      // Resize handler
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    function scrollToNormalized(norm) {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      window.scrollTo({
+        top: norm * maxScroll,
+        behavior: 'smooth'
+      });
+    }
+
+    // Update HUD, Airlock Title, Active Planet Card & Waypoint Dots
+    let lastActiveStageId = null;
+    function updateHUD(progress, scrollDelta) {
+      const pct = Math.round(progress * 100);
+      document.getElementById('hud-percent').textContent = `${pct}%`;
+      document.getElementById('hud-progress-bar').style.width = `${progress * 100}%`;
+
+      // Velocity readout proportional to scroll speed
+      const vel = Math.min(Math.abs(scrollDelta) * 4200, 99.9).toFixed(1);
+      document.getElementById('hud-velocity').textContent = `${vel} km/s`;
+
+      // Fade out Airlock Hero Title smoothly between 0% and 9% scroll
+      const heroTitle = document.getElementById('airlock-hero-title');
+      if (progress < 0.11) {
+        const fade = Math.max(0, 1 - progress / 0.085);
+        heroTitle.style.opacity = fade;
+        heroTitle.style.transform = `translateY(${-progress * 180}px) scale(${1 + progress * 0.6})`;
+      } else {
+        heroTitle.style.opacity = 0;
+      }
+
+      // Find current active stage
+      const activeStage = STAGES.find(s => progress >= s.range[0] && progress < s.range[1]) || STAGES[STAGES.length - 1];
+
+      document.getElementById('hud-sector').textContent = activeStage.sector;
+      document.getElementById('hud-distance').textContent = activeStage.distance;
+
+      // Update Waypoint Dots
+      const dots = document.querySelectorAll('.waypoint-dot');
+      const labels = document.querySelectorAll('.waypoint-label');
+      STAGES.forEach((s, idx) => {
+        const isActive = s.id === activeStage.id;
+        if (dots[idx]) {
+          dots[idx].className = isActive
+            ? 'waypoint-dot w-3.5 h-3.5 rounded-full bg-sky-400 shadow-[0_0_12px_#38bdf8] transition-all duration-200 border border-white'
+            : 'waypoint-dot w-2 h-2 rounded-full bg-slate-600 group-hover:bg-sky-300 transition-all duration-200';
+        }
+        if (labels[idx]) {
+          labels[idx].className = isActive
+            ? 'waypoint-label text-[11px] font-mono-tech font-bold uppercase tracking-wider text-sky-300 transition'
+            : 'waypoint-label text-[10px] font-mono-tech uppercase tracking-wider text-slate-500 group-hover:text-slate-200 transition hidden sm:inline';
+        }
+      });
+
+      // Update Planet Event Card when entering a new sector
+      const card = document.getElementById('planet-event-card');
+      if (!activeStage.hasCard) {
+        card.classList.remove('event-card-visible');
+        card.classList.add('event-card-hidden');
+        lastActiveStageId = activeStage.id;
+      } else {
+        card.classList.remove('event-card-hidden');
+        card.classList.add('event-card-visible');
+
+        if (lastActiveStageId !== activeStage.id) {
+          lastActiveStageId = activeStage.id;
+          const badge = document.getElementById('card-badge');
+          badge.textContent = activeStage.sector;
+          badge.className = `px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech font-semibold uppercase tracking-wider border ${activeStage.badgeColor}`;
+          document.getElementById('card-date').textContent = activeStage.date;
+          document.getElementById('card-title').textContent = activeStage.title;
+          document.getElementById('card-desc').textContent = activeStage.desc;
+          document.getElementById('card-prize').textContent = activeStage.prize;
+        }
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 5. MAIN ANIMATION LOOP & FPS COUNTER
+    // --------------------------------------------------------------------------
+    let frameCount = 0;
+    let lastFpsTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Smooth inertial interpolation for scroll and head-look
+      const prevScroll = currentScroll;
+      currentScroll += (targetScroll - currentScroll) * 0.075;
+      const scrollDelta = currentScroll - prevScroll;
+
+      mouseOffset.x += (targetMouse.x - mouseOffset.x) * 0.08;
+      mouseOffset.y += (targetMouse.y - mouseOffset.y) * 0.08;
+
+      // 1. Airlock Doors Animation (0% -> 12% scroll)
+      // Doors slide apart horizontally & slightly outward as astronaut approaches threshold
+      const doorProgress = Math.min(Math.max(currentScroll / 0.11, 0), 1);
+      const easedDoor = 1 - Math.pow(1 - doorProgress, 3); // Cubic ease-out
+      leftDoor.position.x = -2.3 - easedDoor * 4.4;
+      rightDoor.position.x = 2.3 + easedDoor * 4.4;
+      hatchRing.rotation.z = easedDoor * 0.65;
+
+      // Hide airlock geometry once far behind camera to keep GPU load minimal
+      airlockGroup.visible = currentScroll < 0.22;
+
+      // 2. Camera Position & LookAhead along 3D Spline
+      const camPos = cameraCurve.getPointAt(currentScroll);
+      camera.position.copy(camPos);
+
+      // Look slightly ahead along the path + subtle astronaut helmet mouse parallax
+      const lookTargetT = Math.min(currentScroll + 0.035, 1);
+      const lookPos = cameraCurve.getPointAt(lookTargetT);
+      lookPos.x += mouseOffset.x * 2.2;
+      lookPos.y += mouseOffset.y * 1.6;
+      camera.lookAt(lookPos);
+
+      // Subtle camera bank/roll when curving between planets
+      camera.rotation.z += Math.sin(currentScroll * Math.PI * 6) * 0.035 - mouseOffset.x * 0.04;
+
+      // 3. Speed Streak Lines Intensity based on scroll velocity
+      const speedAlpha = Math.min(Math.abs(scrollDelta) * 32, 0.55);
+      speedLines.material.opacity = speedAlpha;
+
+      // 4. Continuous Planetary Rotations
+      const t = performance.now() * 0.0004;
+      if (planetMeshes.earth) {
+        planetMeshes.earth.spin.rotation.y = t * 0.7;
+        planetMeshes.earth.clouds.rotation.y = t * 0.95;
+      }
+      if (planetMeshes.moon) planetMeshes.moon.spin.rotation.y = t * 0.25;
+      if (planetMeshes.mars) planetMeshes.mars.spin.rotation.y = t * 0.65;
+      if (planetMeshes.jupiter) {
+        planetMeshes.jupiter.spin.rotation.y = t * 1.3;
+        planetMeshes.jupiter.moon.position.x = Math.cos(t * 2.5) * 14.5;
+        planetMeshes.jupiter.moon.position.z = Math.sin(t * 2.5) * 14.5;
+      }
+      if (planetMeshes.saturn) planetMeshes.saturn.spin.rotation.y = t * 1.1;
+      if (planetMeshes.uranus) planetMeshes.uranus.spin.rotation.x = t * 0.9;
+      if (planetMeshes.neptune) planetMeshes.neptune.spin.rotation.y = t * 1.0;
+
+      // 5. Update UI HUD & Render
+      updateHUD(currentScroll, scrollDelta);
+      renderer.render(scene, camera);
+
+      // FPS Benchmark Telemetry
+      frameCount++;
+      const now = performance.now();
+      if (now - lastFpsTime >= 600) {
+        const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+        document.getElementById('hud-fps').textContent = `${fps} FPS`;
+        frameCount = 0;
+        lastFpsTime = now;
+      }
+    }
+
+    // Start safely on window load
+    window.onload = function () {
+      initScene();
+      initUI();
+      animate();
+    };
+  </script>
+</body>
+</html>
